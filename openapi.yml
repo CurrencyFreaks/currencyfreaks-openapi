@@ -1,0 +1,1131 @@
+openapi: 3.0.3
+
+info:
+  title: CurrencyFreaks API
+  version: "2.0"
+  description: |
+    OpenAPI description of the [CurrencyFreaks](https://currencyfreaks.com) v2.0 REST API —
+    live and historical exchange rates for around 1026 currencies, covering fiat,
+    cryptocurrencies and precious metals.
+
+    Sign up for a free key at <https://currencyfreaks.com/signup> (no card required). Full
+    guides are at <https://currencyfreaks.com/documentation>.
+
+    ## Authentication
+
+    Every endpoint except the three metadata endpoints requires an `apikey` **query
+    parameter**. There is no header-based alternative — sending `apikey` as an HTTP header
+    returns `400`.
+
+    Because the key travels in the query string, call the API from your backend rather than
+    from browser JavaScript. Proxy through your own endpoint and keep the key server-side;
+    CORS headers are deliberately not returned.
+
+    ## Plan gating
+
+    Endpoint availability depends on your subscription. Calling an endpoint your plan does
+    not include returns `402` with the message
+    `This feature is available on {PLAN_NAME} plan and onwards!`
+
+    | Tier required | Endpoints |
+    | --- | --- |
+    | Any (no key) | `/supported-currencies`, `/currency-symbols`, `/historical-data-limits` |
+    | Free and up | `/rates/latest` (without `base`) |
+    | Any paid plan | `base` parameter, `/convert/latest`, `/rates/historical`, `/convert/historical` |
+    | Growth and up | `/iptocurrency` |
+    | Professional and up | `/timeseries`, `/fluctuation` |
+
+    ## Response format
+
+    All endpoints accept `format=json` (default) or `format=xml`. Any other value returns
+    `400`.
+
+    XML element names are derived from currency codes, so codes that are not valid XML
+    names are normalised:
+
+    - Codes beginning with a digit receive a leading underscore (`1INCH` becomes
+      `<_1INCH>`).
+    - Codes containing other non-alphanumeric characters, which occur among cryptocurrency
+      tickers, are normalised by removing those characters. This is lossy, and in rare
+      cases two distinct tickers can normalise to the same element name.
+
+    JSON is recommended when your symbol set includes cryptocurrencies. XML is fully
+    reliable for fiat and metals, and for any `symbols` list you control.
+
+    ## Numeric values are strings
+
+    Every rate, amount and percentage in every response is JSON-encoded as a **string**,
+    not a number, to preserve full precision. Parse accordingly (ideally into a decimal
+    type rather than a float).
+
+  contact:
+    name: CurrencyFreaks Support
+    url: https://currencyfreaks.com/contact
+    email: support@currencyfreaks.com
+  license:
+    name: CurrencyFreaks Terms of Service
+    url: https://currencyfreaks.com/tos
+
+externalDocs:
+  description: CurrencyFreaks documentation and guides
+  url: https://currencyfreaks.com/documentation
+
+servers:
+  - url: https://api.currencyfreaks.com/v2.0
+    description: Production
+
+tags:
+  - name: Metadata
+    description: |
+      Currency catalogue and data-coverage endpoints. These require no API key and are
+      available on every plan.
+  - name: Latest Rates
+    description: Current exchange rates.
+  - name: Historical Rates
+    description: Rates for a past date, or a range of past dates.
+  - name: Conversion
+    description: Convert an amount between two currencies.
+  - name: Geolocation
+    description: Derive a target currency from an IP address.
+
+security:
+  - ApiKeyQuery: []
+
+paths:
+
+  /supported-currencies:
+    get:
+      tags: [Metadata]
+      summary: List all supported currencies with full metadata
+      operationId: getSupportedCurrencies
+      description: |
+        Returns the complete catalogue: currency code, full name, country, availability
+        window, flag/logo icon URL, and a status of `AVAILABLE` or `DEPRECIATED`.
+
+        **This is the authoritative currency list.** Filter on `status == "AVAILABLE"`.
+        As of August 2026 the catalogue holds roughly 1100 entries, about 1026 of them
+        available, comprising ~185 fiat currencies, 837 cryptocurrencies and 4 precious
+        metals.
+
+        For crypto, `countryCode` is the literal string `Crypto`; for metals it is `Metal`.
+        In both cases `countryName` is `Global`.
+
+        Requires no API key. The payload is around 260 KB, so cache it rather than
+        fetching it per request.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Currency catalogue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportedCurrenciesResponse'
+              example:
+                supportedCurrenciesMap:
+                  PKR:
+                    currencyCode: PKR
+                    currencyName: Pakistani Rupee
+                    countryCode: PK
+                    countryName: Pakistan
+                    status: AVAILABLE
+                    availableFrom: "1985-10-02"
+                    availableUntil: "2026-08-04"
+                    icon: https://currencyfreaks.com/photos/flags/pkr.png
+                  BTC:
+                    currencyCode: BTC
+                    currencyName: Bitcoin
+                    countryCode: Crypto
+                    countryName: Global
+                    status: AVAILABLE
+                    availableFrom: "2013-01-07"
+                    availableUntil: "2026-08-04"
+                    icon: https://currencyfreaks.com/photos/flags/btc.png
+                  GBX:
+                    currencyCode: GBX
+                    currencyName: Penny Sterling
+                    countryCode: UK
+                    countryName: United Kingdom
+                    status: DEPRECIATED
+                    availableFrom: "2021-04-05"
+                    availableUntil: "2023-03-15"
+                    icon: https://currencyfreaks.com/photos/flags/gbx.png
+            application/xml:
+              schema:
+                type: object
+                description: Root element is `SupportedCurrenciesResponse`.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /currency-symbols:
+    get:
+      tags: [Metadata]
+      summary: List currency codes and names only
+      operationId: getCurrencySymbols
+      description: |
+        A lightweight code-to-name map (about 21 KB versus 260 KB for
+        `/supported-currencies`). Requires no API key.
+
+        Intended for populating display labels, dropdowns and pickers. For programmatic
+        decisions about which currencies you can query — and for coverage dates and
+        status — use `/supported-currencies`, which is authoritative and updated first.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Code-to-name map
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrencySymbolsResponse'
+              example:
+                currencySymbols:
+                  USD: US Dollar
+                  EUR: Euro
+                  GBP: Pound Sterling
+                  PKR: Pakistani Rupee
+                  BTC: Bitcoin
+                  ETH: Ethereum
+                  XAU: Gold
+            application/xml:
+              schema:
+                type: object
+                description: Root element is `CurrencySymbolsResponse`.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /historical-data-limits:
+    get:
+      tags: [Metadata]
+      summary: Report the historical coverage window per currency
+      operationId: getHistoricalDataLimits
+      description: |
+        Returns, for each currency, the inclusive date range for which rates exist in the
+        CurrencyFreaks database, formatted as the human-readable string
+        `"YYYY-MM-DD to YYYY-MM-DD"`. Requires no API key.
+
+        Call this before querying `/rates/historical`, `/timeseries` or `/fluctuation`.
+        Coverage varies by currency: our deepest history reaches 1984-11-28 for nine major
+        currencies (AUD, CAD, CHF, DKK, GBP, JPY, NOK, SEK, USD), most other fiat begins
+        1989-08-18, and cryptocurrencies begin on their individual listing dates from 2013
+        onward.
+
+        Split the value on the literal `" to "` to parse it.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Per-currency availability windows
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoricalDataLimitsResponse'
+              example:
+                availabilityPeriod:
+                  GBP: 1984-11-28 to 2026-08-04
+                  FJD: 1989-08-18 to 2026-08-04
+                  BTC: 2013-01-07 to 2026-08-04
+                  AGLD: 2022-05-16 to 2026-08-04
+            application/xml:
+              schema:
+                type: object
+                description: Root element is `HistoricalDataLimitsResponse`.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /rates/latest:
+    get:
+      tags: [Latest Rates]
+      summary: Latest exchange rates
+      operationId: getLatestRates
+      description: |
+        Returns the most recent exchange rates. `date` in the response is the rate
+        timestamp, formatted `YYYY-MM-DD HH:mm:ss+00` (UTC).
+
+        Omit `symbols` to receive every available currency (a large payload); supply a
+        comma-separated list to narrow it and reduce latency. Currency codes are
+        case-insensitive.
+
+        The default base is USD. Changing it via `base` requires a paid plan; on the Free
+        plan, passing `base` returns `402`. Because rates are sourced against USD, a
+        custom base is computed as a cross rate — for high-precision accounting, retrieve
+        the USD legs and perform the division yourself with a decimal type.
+      parameters:
+        - $ref: '#/components/parameters/ApiKey'
+        - $ref: '#/components/parameters/Base'
+        - $ref: '#/components/parameters/Symbols'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Latest rates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LatestRatesResponse'
+              examples:
+                filtered:
+                  summary: Filtered with symbols
+                  value:
+                    date: "2023-03-21 13:26:00+00"
+                    base: USD
+                    rates:
+                      EUR: "0.9278605451274349"
+                      GBP: "0.8172754173817152"
+                      PKR: "281.6212943333344"
+                      USD: "1.0"
+                customBase:
+                  summary: Custom base currency (paid plans)
+                  value:
+                    date: "2023-03-21 13:29:00+00"
+                    base: EUR
+                    rates:
+                      EUR: "1.0"
+                      GBP: "0.8810222794437683"
+                      PKR: "303.60317616075287"
+                      USD: "1.0780547579946744"
+            application/xml:
+              schema:
+                type: object
+                description: Root element is `LatestRatesResponse`.
+        '206':
+          $ref: '#/components/responses/PartialResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/PaymentRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/QuotaExceeded'
+
+  /rates/historical:
+    get:
+      tags: [Historical Rates]
+      summary: Exchange rates for a single past date
+      operationId: getHistoricalRates
+      description: |
+        Returns end-of-day rates for one past date. Unlike `/rates/latest`, the `date`
+        field in the response is a plain `YYYY-MM-DD` string with no time component.
+
+        Requires a paid plan. Check `/historical-data-limits` first — requesting a date
+        outside a currency's coverage returns `404` with a message naming the available
+        window.
+      parameters:
+        - $ref: '#/components/parameters/ApiKey'
+        - name: date
+          in: query
+          required: true
+          description: The past date to price, formatted `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+          example: "2022-03-20"
+        - $ref: '#/components/parameters/Base'
+        - $ref: '#/components/parameters/Symbols'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Historical rates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoricalRatesResponse'
+              example:
+                date: "2022-03-20"
+                base: USD
+                rates:
+                  FJD: "2.1176"
+                  MXN: "20.385892"
+                  ZAR: "14.9602"
+                  MATIC: "0.6832001093120175"
+            application/xml:
+              schema:
+                type: object
+                description: Root element is `HistoricalRatesResponse`.
+        '206':
+          $ref: '#/components/responses/PartialResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/PaymentRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/QuotaExceeded'
+
+  /timeseries:
+    get:
+      tags: [Historical Rates]
+      summary: Daily rates across a date range
+      operationId: getTimeSeries
+      description: |
+        Returns one rate set per day between `startDate` and `endDate` inclusive, as an
+        ordered array under `historicalRatesList`.
+
+        Requires the Professional plan or above. If `endDate` is omitted it defaults to
+        yesterday. Always constrain `symbols` — an unfiltered multi-year range over 1000+
+        currencies produces an enormous response.
+      parameters:
+        - $ref: '#/components/parameters/ApiKey'
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - $ref: '#/components/parameters/Base'
+        - $ref: '#/components/parameters/Symbols'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Daily rate series
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeSeriesResponse'
+              example:
+                startDate: "2022-06-01"
+                endDate: "2022-06-03"
+                base: EUR
+                historicalRatesList:
+                  - date: "2022-06-01"
+                    rates:
+                      PKR: "210.58073648790247"
+                      USD: "1.0651300000000001"
+                  - date: "2022-06-02"
+                    rates:
+                      PKR: "212.41441993262268"
+                      USD: "1.07504"
+                  - date: "2022-06-03"
+                    rates:
+                      PKR: "211.80743999999882"
+                      USD: "1.0719"
+            application/xml:
+              schema:
+                type: object
+                description: Root element is `TimeSeriesResponse`.
+        '206':
+          $ref: '#/components/responses/PartialResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/PaymentRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/QuotaExceeded'
+
+  /fluctuation:
+    get:
+      tags: [Historical Rates]
+      summary: Rate change between two dates
+      operationId: getFluctuation
+      description: |
+        Summarises movement between `startDate` and `endDate` for each requested currency:
+        opening rate, closing rate, absolute change and percentage change.
+
+        Requires the Professional plan or above.
+
+        **How `change` is calculated:** `change = startRate - endRate`, and
+        `percentChange` expresses that as a percentage of `startRate`. A currency whose
+        rate against the base *fell* over the period therefore reports a *positive*
+        change. In the example below PKR moves from 254.331 to 243.874 per GBP, giving a
+        `change` of `10.457` and a `percentChange` of `4.11`. If your charts use an
+        up-is-positive convention, negate both fields.
+      parameters:
+        - $ref: '#/components/parameters/ApiKey'
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - $ref: '#/components/parameters/Base'
+        - $ref: '#/components/parameters/Symbols'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Fluctuation summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FluctuationResponse'
+              example:
+                startDate: "2022-10-01"
+                endDate: "2022-10-15"
+                base: GBP
+                rateFluctuations:
+                  PKR:
+                    startRate: "254.331"
+                    endRate: "243.874"
+                    change: "10.457"
+                    percentChange: "4.11"
+            application/xml:
+              schema:
+                type: object
+                description: Root element is `FluctuationResponse`.
+        '206':
+          $ref: '#/components/responses/PartialResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/PaymentRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/QuotaExceeded'
+
+  /convert/latest:
+    get:
+      tags: [Conversion]
+      summary: Convert an amount at the latest rate
+      operationId: convertLatest
+      description: |
+        Converts `amount` from one currency to another using current rates. Requires a
+        paid plan.
+
+        If you convert many pairs against the same base, fetching rates once from
+        `/rates/latest` and multiplying locally uses fewer requests against your monthly
+        quota.
+      parameters:
+        - $ref: '#/components/parameters/ApiKey'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Amount'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Conversion result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversionResponse'
+              example:
+                date: "2023-03-21 15:22:00+00"
+                from: USD
+                to: PKR
+                rate: "281.683"
+                givenAmount: "500.0"
+                convertedAmount: "140841.475"
+            application/xml:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/PaymentRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/QuotaExceeded'
+
+  /convert/historical:
+    get:
+      tags: [Conversion]
+      summary: Convert an amount at a past rate
+      operationId: convertHistorical
+      description: |
+        Converts `amount` using the rate that applied on `date`. Requires a paid plan.
+        The response `date` echoes the requested `YYYY-MM-DD` with no time component.
+      parameters:
+        - $ref: '#/components/parameters/ApiKey'
+        - name: date
+          in: query
+          required: true
+          description: The past date whose rate should be applied, formatted `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+          example: "2022-01-10"
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Amount'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Conversion result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversionResponse'
+              example:
+                date: "2022-01-10"
+                from: USD
+                to: PKR
+                rate: "176.750"
+                givenAmount: "500.0"
+                convertedAmount: "88375.000"
+            application/xml:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/PaymentRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/QuotaExceeded'
+
+  /iptocurrency:
+    get:
+      tags: [Geolocation]
+      summary: Convert into the currency implied by an IP address
+      operationId: ipToCurrency
+      description: |
+        Resolves an IP address to a country, then converts `amount` from the `from`
+        currency into that country's local currency. Useful for showing localised prices
+        without asking a visitor where they are.
+
+        Requires the Growth plan or above. Both IPv4 and IPv6 are accepted. Pass `ip`
+        explicitly when calling from a backend: with `ip` omitted we geolocate the
+        requesting IP, which for server-side integrations is your own infrastructure
+        rather than your visitor. Forward the visitor's address from your web tier.
+
+        Unresolvable-but-valid addresses (private ranges, unallocated space) return `404`
+        rather than falling back to a default currency, so handle that case.
+      parameters:
+        - $ref: '#/components/parameters/ApiKey'
+        - $ref: '#/components/parameters/From'
+        - name: ip
+          in: query
+          required: false
+          description: |
+            IPv4 or IPv6 address to geolocate. Defaults to the IP address the request
+            originates from.
+          schema:
+            type: string
+          example: 182.186.18.9
+        - $ref: '#/components/parameters/Amount'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Localised conversion result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IpToCurrencyResponse'
+              example:
+                date: "2023-03-22 08:03:00+00"
+                from: GBP
+                to: PKR
+                rate: "346.232"
+                ipAddress: 182.186.18.9
+                givenAmount: "500.0"
+                convertedAmount: "173115.892"
+            application/xml:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/PaymentRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/QuotaExceeded'
+
+components:
+
+  securitySchemes:
+    ApiKeyQuery:
+      type: apiKey
+      in: query
+      name: apikey
+      description: |
+        Your CurrencyFreaks API key, passed as a query parameter. Header-based auth is not
+        supported. Get a key at <https://currencyfreaks.com/signup> (no card required).
+
+  parameters:
+
+    ApiKey:
+      name: apikey
+      in: query
+      required: true
+      description: Your CurrencyFreaks API key.
+      schema:
+        type: string
+      example: YOUR_APIKEY
+
+    Base:
+      name: base
+      in: query
+      required: false
+      description: |
+        Currency code to quote rates against. Defaults to `USD`. **Paid plans only** —
+        supplying this on the free plan returns `402`.
+      schema:
+        type: string
+        default: USD
+      example: EUR
+
+    Symbols:
+      name: symbols
+      in: query
+      required: false
+      description: |
+        Comma-separated currency codes to restrict the response to. Omit for all
+        currencies. Codes are case-insensitive; no spaces after the commas.
+      schema:
+        type: string
+      example: USD,EUR,GBP,PKR
+
+    From:
+      name: from
+      in: query
+      required: true
+      description: Currency code to convert from.
+      schema:
+        type: string
+      example: USD
+
+    To:
+      name: to
+      in: query
+      required: true
+      description: Currency code to convert to.
+      schema:
+        type: string
+      example: PKR
+
+    Amount:
+      name: amount
+      in: query
+      required: false
+      description: |
+        Amount to convert, in decimal notation. Defaults to `1.0`. Must be greater than
+        zero, or the API returns `400`.
+      schema:
+        type: number
+        format: double
+        default: 1.0
+        exclusiveMinimum: true
+        minimum: 0
+      example: 500
+
+    StartDate:
+      name: startDate
+      in: query
+      required: true
+      description: |
+        First date of the range, formatted `YYYY-MM-DD`. Must not be after today or after
+        `endDate`.
+      schema:
+        type: string
+        format: date
+        pattern: '^\d{4}-\d{2}-\d{2}$'
+      example: "2022-06-01"
+
+    EndDate:
+      name: endDate
+      in: query
+      required: false
+      description: |
+        Last date of the range, formatted `YYYY-MM-DD`. Defaults to yesterday.
+      schema:
+        type: string
+        format: date
+        pattern: '^\d{4}-\d{2}-\d{2}$'
+      example: "2022-06-07"
+
+    Format:
+      name: format
+      in: query
+      required: false
+      description: |
+        Response serialisation. Defaults to `json`. Any value other than `json` or `xml`
+        returns `400`. See the API description for XML element-naming rules.
+      schema:
+        type: string
+        enum: [json, xml]
+        default: json
+      example: json
+
+  schemas:
+
+    RateMap:
+      type: object
+      description: |
+        Currency code to rate. Rates are **strings**, not numbers, to preserve precision.
+      additionalProperties:
+        type: string
+      example:
+        EUR: "0.9278605451274349"
+        GBP: "0.8172754173817152"
+
+    LatestRatesResponse:
+      type: object
+      required: [date, base, rates]
+      properties:
+        date:
+          type: string
+          description: Rate timestamp in UTC, formatted `YYYY-MM-DD HH:mm:ss+00`.
+          example: "2023-03-21 13:26:00+00"
+        base:
+          type: string
+          description: Base currency the rates are quoted against.
+          example: USD
+        rates:
+          $ref: '#/components/schemas/RateMap'
+
+    HistoricalRatesResponse:
+      type: object
+      required: [date, base, rates]
+      properties:
+        date:
+          type: string
+          format: date
+          description: The requested date, `YYYY-MM-DD`. No time component.
+          example: "2022-03-20"
+        base:
+          type: string
+          example: USD
+        rates:
+          $ref: '#/components/schemas/RateMap'
+
+    TimeSeriesResponse:
+      type: object
+      required: [startDate, endDate, base, historicalRatesList]
+      properties:
+        startDate:
+          type: string
+          format: date
+          example: "2022-06-01"
+        endDate:
+          type: string
+          format: date
+          example: "2022-06-07"
+        base:
+          type: string
+          example: EUR
+        historicalRatesList:
+          type: array
+          description: One entry per day, ordered ascending by date.
+          items:
+            type: object
+            required: [date, rates]
+            properties:
+              date:
+                type: string
+                format: date
+                example: "2022-06-01"
+              rates:
+                $ref: '#/components/schemas/RateMap'
+
+    FluctuationResponse:
+      type: object
+      required: [startDate, endDate, base, rateFluctuations]
+      properties:
+        startDate:
+          type: string
+          format: date
+          example: "2022-10-01"
+        endDate:
+          type: string
+          format: date
+          example: "2022-10-15"
+        base:
+          type: string
+          example: GBP
+        rateFluctuations:
+          type: object
+          description: Currency code to its movement over the period.
+          additionalProperties:
+            $ref: '#/components/schemas/Fluctuation'
+
+    Fluctuation:
+      type: object
+      required: [startRate, endRate, change, percentChange]
+      properties:
+        startRate:
+          type: string
+          description: Rate on `startDate`.
+          example: "254.331"
+        endRate:
+          type: string
+          description: Rate on `endDate`.
+          example: "243.874"
+        change:
+          type: string
+          description: |
+            Absolute movement, computed as `startRate - endRate`. A rate that rose over
+            the period therefore reports a negative change.
+          example: "10.457"
+        percentChange:
+          type: string
+          description: |
+            `change` as a percentage of `startRate`, to two decimal places. Same inverted
+            sign convention as `change`.
+          example: "4.11"
+
+    ConversionResponse:
+      type: object
+      required: [date, from, to, rate, givenAmount, convertedAmount]
+      properties:
+        date:
+          type: string
+          description: |
+            Timestamp of the rate used. `YYYY-MM-DD HH:mm:ss+00` for latest conversions,
+            plain `YYYY-MM-DD` for historical ones.
+          example: "2023-03-21 15:22:00+00"
+        from:
+          type: string
+          example: USD
+        to:
+          type: string
+          example: PKR
+        rate:
+          type: string
+          description: Rate applied, as a string.
+          example: "281.683"
+        givenAmount:
+          type: string
+          description: The input amount, echoed back as a string.
+          example: "500.0"
+        convertedAmount:
+          type: string
+          example: "140841.475"
+
+    IpToCurrencyResponse:
+      allOf:
+        - $ref: '#/components/schemas/ConversionResponse'
+        - type: object
+          required: [ipAddress]
+          properties:
+            ipAddress:
+              type: string
+              description: The IP address that was geolocated.
+              example: 182.186.18.9
+            to:
+              type: string
+              description: Local currency of the country the IP resolved to.
+              example: PKR
+
+    SupportedCurrenciesResponse:
+      type: object
+      required: [supportedCurrenciesMap]
+      properties:
+        supportedCurrenciesMap:
+          type: object
+          description: Currency code to its metadata record.
+          additionalProperties:
+            $ref: '#/components/schemas/CurrencyInfo'
+
+    CurrencyInfo:
+      type: object
+      required:
+        - currencyCode
+        - currencyName
+        - countryCode
+        - countryName
+        - status
+        - availableFrom
+        - availableUntil
+        - icon
+      properties:
+        currencyCode:
+          type: string
+          description: |
+            The currency code. ISO 4217 for fiat currencies; cryptocurrency tickers
+            follow market convention and may contain non-alphanumeric characters.
+          example: PKR
+        currencyName:
+          type: string
+          example: Pakistani Rupee
+        countryCode:
+          type: string
+          description: |
+            ISO country code for fiat, or the literal string `Crypto` or `Metal`.
+          example: PK
+        countryName:
+          type: string
+          description: Country name, or `Global` for crypto and metals.
+          example: Pakistan
+        status:
+          type: string
+          enum: [AVAILABLE, DEPRECIATED]
+          description: |
+            `AVAILABLE` currencies are actively updated. `DEPRECIATED` currencies
+            stopped updating at `availableUntil` and remain queryable only for historical
+            dates.
+          example: AVAILABLE
+        availableFrom:
+          type: string
+          format: date
+          description: First date with rate data.
+          example: "1985-10-02"
+        availableUntil:
+          type: string
+          format: date
+          description: |
+            Last date with rate data. For `AVAILABLE` currencies this is today's date.
+          example: "2026-08-04"
+        icon:
+          type: string
+          format: uri
+          description: Flag or logo image URL.
+          example: https://currencyfreaks.com/photos/flags/pkr.png
+
+    CurrencySymbolsResponse:
+      type: object
+      required: [currencySymbols]
+      properties:
+        currencySymbols:
+          type: object
+          description: Currency code to full name.
+          additionalProperties:
+            type: string
+          example:
+            USD: US Dollar
+            EUR: Euro
+
+    HistoricalDataLimitsResponse:
+      type: object
+      required: [availabilityPeriod]
+      properties:
+        availabilityPeriod:
+          type: object
+          description: |
+            Currency code to its coverage window, as the literal string
+            `"YYYY-MM-DD to YYYY-MM-DD"`. Split on `" to "` to parse.
+          additionalProperties:
+            type: string
+          example:
+            GBP: 1984-11-28 to 2026-08-04
+            BTC: 2013-01-07 to 2026-08-04
+
+    ErrorResponse:
+      type: object
+      description: |
+        Spring Boot style error envelope, returned for every non-2xx response.
+      required: [timestamp, status, error, message, path]
+      properties:
+        timestamp:
+          type: integer
+          format: int64
+          description: Unix epoch time in milliseconds.
+          example: 1785841639172
+        status:
+          type: integer
+          description: Repeats the HTTP status code.
+          example: 401
+        error:
+          type: string
+          description: Internal exception label.
+          example: Invalid Api Access Exception
+        message:
+          type: string
+          description: Human-readable explanation.
+          example: Provided API key is invalid. [Contact tech. support for assistance at support@currencyfreaks.com]
+        path:
+          type: string
+          description: Request path including the `/v2.0` prefix.
+          example: /v2.0/rates/latest
+
+  responses:
+
+    PartialResponse:
+      description: |
+        Partial response — some requested currencies were resolved and others were not.
+        Treat the body as best-effort and check which symbols were returned.
+      content:
+        application/json:
+          schema:
+            type: object
+
+    BadRequest:
+      description: |
+        Malformed or missing parameters. Common causes:
+
+        - No `apikey` supplied.
+        - `format` is neither `json` nor `xml`.
+        - `amount` is non-numeric or not greater than zero.
+        - `from` is empty or null.
+        - A date is not `YYYY-MM-DD`.
+        - `startDate` is in the future or after `endDate`.
+        - An IP address is syntactically invalid.
+        - Unrecognised query parameters for the endpoint.
+
+        Non-GET methods on these endpoints also return `400` rather than `405`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            timestamp: 1785841638881
+            status: 400
+            error: Invalid Param Exception
+            message: Please provide API Key to use CurrencyFreaks API. To get an apikey for free, signup here https://currencyfreaks.com/signup.html.
+            path: /v2.0/rates/latest
+
+    Unauthorized:
+      description: The API key is invalid or inactive.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            timestamp: 1785841639172
+            status: 401
+            error: Invalid Api Access Exception
+            message: Provided API key is invalid. [Contact tech. support for assistance at support@currencyfreaks.com]
+            path: /v2.0/rates/latest
+
+    PaymentRequired:
+      description: |
+        The endpoint or parameter is not included in your subscription plan. Message reads
+        `This feature is available on {PLAN_NAME} plan and onwards!`
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            timestamp: 1785841640000
+            status: 402
+            error: Feature Not Available Exception
+            message: This feature is available on Professional plan and onwards!
+            path: /v2.0/timeseries
+
+    NotFound:
+      description: |
+        The URL does not exist, or the requested data is outside the database. Variants
+        include: rates for the given date unavailable; the currency's coverage window
+        excludes the request; the geolocation of the given IP is unknown; base/symbols
+        combination not found for the interval.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            timestamp: 1785841640620
+            status: 404
+            error: No Handler Found Exception
+            message: Required URL is not found. [Contact tech. support for assistance at support@currencyfreaks.com]
+            path: /v2.0/rates/nonexistent
+
+    QuotaExceeded:
+      description: |
+        Monthly request quota exhausted. There are no hourly or daily throttles, only a
+        monthly cap, so a `429` means the plan quota is spent and retrying will not help.
+        We email at 80%, 90% and 100% usage on paid plans.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            timestamp: 1785841641000
+            status: 429
+            error: Requests Limit Exceeded Exception
+            message: You have exceeded the limit of 5000 requests for your subscribed plan Free. Please upgrade your plan to continue using our API without interruption
+            path: /v2.0/rates/latest

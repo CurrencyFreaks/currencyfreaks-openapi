@@ -1,0 +1,10 @@
+extends: ["spectral:oas"]
+
+rules:
+  # Every operation needs a stable ID so codegen produces sane method names
+  operation-operationId: error
+  operation-tags: error
+  operation-description: warn
+  # info.description and contact are already present; keep them that way
+  info-contact: error
+  info-description: error
