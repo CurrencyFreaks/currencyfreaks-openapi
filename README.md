@@ -84,7 +84,7 @@ npx @redocly/cli lint openapi.yaml
 
 - [Python SDK](https://github.com/CurrencyFreaks/cf-python-sdk)
 - [Node.js and TypeScript SDK](https://github.com/CurrencyFreaks/cf-typescript-sdk)
-- [Examples](https://github.com/CurrencyFreaks/currencyfreaks-examples) in Python, JavaScript, PHP, Java, C#, Excel and Google Sheets
+- [Examples](https://github.com/CurrencyFreaks/currencyfreaks-examples) in Python, JavaScript, PHP, Java, C#, Go, Ruby on Rails, React, Vue, Svelte and more
 
 ## Feedback
 
