@@ -2,7 +2,7 @@
 
 The official OpenAPI 3.0.3 specification for the [CurrencyFreaks](https://currencyfreaks.com) v2.0 REST API — live and historical exchange rates for 1000+ currencies, covering fiat, cryptocurrencies and precious metals. It also covers the keyless [Open Rates API](https://currencyfreaks.com/open-rates-api).
 
-The spec lives in a single file: **[`openapi.yaml`](./openapi.yaml)**.
+The spec lives in a single file: **[`openapi.yaml`](./openapi.yaml)**. An OpenAPI 3.1 version in JSON is at [currencyfreaks.com/openapi.json](https://currencyfreaks.com/openapi.json).
 
 ## Endpoints covered
 
