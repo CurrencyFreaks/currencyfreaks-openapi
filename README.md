@@ -1,6 +1,6 @@
 # CurrencyFreaks OpenAPI Specification
 
-The official OpenAPI 3.0.3 specification for the [CurrencyFreaks](https://currencyfreaks.com) v2.0 REST API — live and historical exchange rates for around 1,026 currencies, covering fiat, cryptocurrencies and precious metals.
+The official OpenAPI 3.0.3 specification for the [CurrencyFreaks](https://currencyfreaks.com) v2.0 REST API — live and historical exchange rates for 1000+ currencies, covering fiat, cryptocurrencies and precious metals. It also covers the keyless [Open Rates API](https://currencyfreaks.com/open-rates-api).
 
 The spec lives in a single file: **[`openapi.yaml`](./openapi.yaml)**.
 
@@ -9,21 +9,34 @@ The spec lives in a single file: **[`openapi.yaml`](./openapi.yaml)**.
 | Endpoint | Description |
 | --- | --- |
 | `GET /supported-currencies` | Currency catalogue with metadata |
-| `GET /currency-symbols` | Currency code → symbol map |
-| `GET /historical-data-limits` | Earliest available date per currency |
+| `GET /currency-symbols` | Currency code → name map |
+| `GET /historical-data-limits` | First and last available date per currency |
 | `GET /rates/latest` | Current exchange rates |
 | `GET /rates/historical` | Rates for a past date |
 | `GET /timeseries` | Rates across a date range |
+| `GET /ohlc` | Open, high, low and close rates for one day |
+| `GET /average` | Average, minimum and maximum rates by month, quarter, year or range |
 | `GET /fluctuation` | Change between two dates |
 | `GET /convert/latest` | Convert an amount at current rates |
 | `GET /convert/historical` | Convert an amount at a past date's rates |
-| `GET /iptocurrency` | Resolve a currency from an IP address |
+| `GET /iptocurrency` | Convert an amount into the currency of an IP address |
+| `GET https://open-rates.currencyfreaks.com/rates` | Daily reference rates, no API key |
 
-Endpoint availability depends on your subscription tier. The full plan matrix is in the `info.description` field of `openapi.yaml`, and on the [pricing page](https://currencyfreaks.com/pricing).
+Endpoint availability depends on your plan. The full plan matrix is in the `info.description` field of `openapi.yaml`, and on the [pricing page](https://currencyfreaks.com/pricing).
 
 ## Getting started
 
-Sign up for a free API key at [currencyfreaks.com/signup](https://currencyfreaks.com/signup) — no card required.
+Try the Open Rates API first. It needs no signup and no key:
+
+```bash
+curl "https://open-rates.currencyfreaks.com/rates?base=USD"
+```
+
+For real-time rates, 1000+ currencies and the other endpoints, sign up for an API key at [currencyfreaks.com/signup](https://currencyfreaks.com/signup), then:
+
+```bash
+curl -H "X-apikey: YOUR_API_KEY" "https://api.currencyfreaks.com/v2.0/rates/latest?symbols=EUR,GBP"
+```
 
 View the docs interactively:
 
@@ -42,15 +55,21 @@ npx @openapitools/openapi-generator-cli generate \
 
 ## Authentication
 
-Every endpoint except the three metadata endpoints requires an `apikey` **query parameter**. There is no header-based alternative — sending `apikey` as an HTTP header returns `400`.
+Every endpoint needs an API key except the three metadata endpoints (`/supported-currencies`, `/currency-symbols`, `/historical-data-limits`) and the Open Rates API. Send the key in one of two ways:
 
-Because the key travels in the query string, call the API from your backend rather than from browser JavaScript. Proxy through your own endpoint and keep the key server-side; CORS headers are deliberately not returned.
+- the `X-apikey` request header, which keeps the key out of URLs and server logs
+- the `apikey` query parameter
+
+The header name is `X-apikey`. A header named `apikey` is ignored, and the request fails with `400`.
+
+Call the API from your backend and keep the key there. Never ship it in browser or mobile code.
 
 ## Notes for implementers
 
-- **All numeric values are strings.** Every rate, amount and percentage is JSON-encoded as a string, not a number, to preserve full precision. Parse into a decimal type rather than a float.
+- **Numeric values are strings.** Every rate, amount and percentage from `api.currencyfreaks.com` is JSON-encoded as a string, not a number, to preserve full precision. Parse into a decimal type rather than a float. The Open Rates API returns plain JSON numbers.
 - **Prefer JSON for crypto.** `format=xml` is supported, but XML element names are derived from currency codes and are normalised lossily for some cryptocurrency tickers. XML is fully reliable for fiat, metals, and any `symbols` list you control.
-- **Plan gating returns `402`,** not `403`, when an endpoint is outside your subscription tier.
+- **Plan gating returns `402`,** not `403`, when an endpoint is outside your plan.
+- **`206` means some symbols were not found.** The body holds the rest. If none of the symbols exist, you get `404`.
 
 ## Validating changes
 
@@ -60,6 +79,12 @@ The spec is linted on every push and pull request. To check locally before commi
 npx @stoplight/spectral-cli lint openapi.yaml
 npx @redocly/cli lint openapi.yaml
 ```
+
+## SDKs and examples
+
+- [Python SDK](https://github.com/CurrencyFreaks/cf-python-sdk)
+- [Node.js and TypeScript SDK](https://github.com/CurrencyFreaks/cf-typescript-sdk)
+- [Examples](https://github.com/CurrencyFreaks/currencyfreaks-examples) in Python, JavaScript, PHP, Java, C#, Excel and Google Sheets
 
 ## Feedback
 
